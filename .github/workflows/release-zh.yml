@@ -1,0 +1,51 @@
+name: release-zh
+
+on:
+  push:
+    tags:
+      - "zh-v0.5.0.*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Build release
+        run: cargo build --release --locked -p smooth-shell
+      - name: Check version
+        shell: pwsh
+        run: |
+          $got = (& .\target\release\smooth.exe --version | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $got -ne "Smooth 0.5.0") {
+            throw "Unexpected version: $got"
+          }
+      - name: Write checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash .\target\release\smooth.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path .\target\release\smooth.exe.sha256 -Encoding ascii -Value "$hash  smooth.exe"
+      - name: Sign build provenance with Sigstore
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: target/release/smooth.exe
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create $env:TAG .\target\release\smooth.exe .\target\release\smooth.exe.sha256 --verify-tag --title "Smooth 0.5.0 简体中文版" --notes-file .github/release-notes-zh.md
